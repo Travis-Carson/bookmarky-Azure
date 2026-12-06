@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is git-ignored.
+
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Your public IP range. Check what you egress from: for i in 1 2 3 4 5; do curl -s https://api.ipify.org; echo; done
+admin_cidr = "203.0.113.10/32"
+
+# Optional overrides
+# prefix              = "netlab"
+# location            = "eastus2"
+# min_replicas        = 1   # 0 = scale to zero (cold starts)
+# ollama_model         = "nomic-embed-text"
