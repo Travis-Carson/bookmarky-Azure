@@ -1,0 +1,18 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfplan
+crash.log
+terraform.tfvars
+backend.hcl
+# .terraform.lock.hcl SHOULD be committed
+
+# App
+.env
+__pycache__/
+.venv/
+
+.DS_Store
+

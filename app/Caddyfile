@@ -1,0 +1,69 @@
+# Caddy in front of Ollama: API key + an allowlist of embedding endpoints.
+# Ollama itself has no auth and only listens where Caddy can reach it.
+#
+# Plain HTTP on :8080. TLS is terminated before this:
+#   - Azure: by Container Apps ingress (managed, publicly trusted certificate)
+#   - locally: not at all (docker compose, http://localhost:8080)
+#
+# Env:
+#   OLLAMA_API_KEY   Azure: Key Vault reference (your Keychain key, pushed by
+#                    scripts/ollama-key.sh). Locally: from app/.env
+#   OLLAMA_UPSTREAM  where Ollama listens (127.0.0.1:11434 in Azure, ollama:11434 locally)
+#   CORS_ORIGIN_REGEX  anchored regex of browser origins allowed to call this,
+#                    e.g. ^(chrome-extension://abc)$ (Terraform builds it from
+#                    cors_allowed_origins). Unset = no CORS: browsers can't use it.
+
+{
+	auto_https off
+	admin off
+}
+
+:8080 {
+	# --- CORS (browser extensions) ---------------------------------------------
+	# Browsers send a preflight OPTIONS first, without the Authorization header,
+	# so it's answered here before the key check. The real request still needs
+	# the key. CORS only governs browsers; it isn't access control by itself.
+	@cors header_regexp Origin {$CORS_ORIGIN_REGEX:^$}
+	@preflight {
+		method OPTIONS
+		header_regexp Origin {$CORS_ORIGIN_REGEX:^$}
+	}
+	header @cors {
+		Access-Control-Allow-Origin "{header.Origin}"
+		Access-Control-Allow-Methods "GET, POST, OPTIONS"
+		Access-Control-Allow-Headers "Authorization, Content-Type"
+		Access-Control-Max-Age "600"
+		Vary "Origin"
+	}
+
+	# Fail closed: with no key configured, refuse everything.
+	@nokey expression {env.OLLAMA_API_KEY} == ""
+	@unauthorized not header Authorization "Bearer {$OLLAMA_API_KEY}"
+
+	# Health check for Container Apps probes (no key needed): 200 only if Caddy
+	# is up AND Ollama answers. Probes come from the platform straight to the
+	# replica, not through ingress. Returns just Ollama's version.
+	@health path /healthz
+
+	# Embedding and read-only endpoints only: no /api/pull, /api/delete, /api/create.
+	@allowed path /api/embed /api/embeddings /v1/embeddings /api/tags /api/version /api/show
+
+	route {
+		respond @preflight 204
+		reverse_proxy @health {$OLLAMA_UPSTREAM:127.0.0.1:11434} {
+			rewrite /api/version
+			header_up Host localhost:11434
+		}
+		respond @nokey "API key not configured" 503
+		respond @unauthorized "unauthorized" 401
+		reverse_proxy @allowed {$OLLAMA_UPSTREAM:127.0.0.1:11434} {
+			header_up Host localhost:11434
+			# Ollama rejects unfamiliar Origins (OLLAMA_ORIGINS) with 403; Caddy
+			# has already decided, so don't pass it on.
+			header_up -Origin
+		}
+		respond "not found" 404
+	}
+
+	log
+}

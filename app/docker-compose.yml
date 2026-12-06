@@ -1,0 +1,29 @@
+# Local test of the same two containers that run in Azure Container Apps.
+#   cp .env.example .env && docker compose up -d
+#   docker compose exec ollama ollama pull nomic-embed-text
+#   curl -H "Authorization: Bearer change-me-local-only" http://localhost:8080/api/tags
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+    # No published port: only Caddy can reach it.
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
+      OLLAMA_UPSTREAM: ollama:11434
+      # $$ is a literal $ in Compose files.
+      CORS_ORIGIN_REGEX: "^(chrome-extension|moz-extension|safari-web-extension)://[^/]*$$"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+volumes:
+  ollama:
