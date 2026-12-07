@@ -32,6 +32,7 @@ reachable from your home network only, behind HTTPS and an API key that you own.
 | `app/Caddyfile` | API key check and endpoint allowlist (used in Azure and locally) |
 | `app/docker-compose.yml` | Local test of the same two containers |
 | `scripts/` | Tool install, one-time Azure bootstrap, `ollama-key.sh` (Keychain → Key Vault) |
+| `docs/` | OpenAPI spec and the Swagger UI page Caddy serves at `/docs` |
 
 There's no VM, load balancer, SSH or cloud-init: Azure runs the containers,
 the HTTPS endpoint and its certificate.
@@ -94,6 +95,12 @@ curl -H "Authorization: Bearer $(security find-generic-password -s azure-network
 ```
 
 OpenAI-compatible clients: base URL `<ollama_url>/v1`, API key from the Keychain.
+
+API docs: open `<ollama_url>/docs` in a browser (Swagger UI, served by Caddy).
+Click **Authorize**, paste the key, then "Try it out" on any endpoint. The page
+and the spec need no key, but are still behind the IP allowlist. The spec is
+[docs/openapi.yaml](docs/openapi.yaml) (OpenAPI 3); it can also be imported into
+Postman or Insomnia.
 
 ## Day to day
 

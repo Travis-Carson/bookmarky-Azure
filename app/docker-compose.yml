@@ -21,6 +21,9 @@ services:
       CORS_ORIGIN_REGEX: "^(chrome-extension|moz-extension|safari-web-extension)://[^/]*$$"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # API docs at http://localhost:8080/docs
+      - ../docs/swagger.html:/srv/swagger.html:ro
+      - ../docs/openapi.yaml:/srv/openapi.yaml:ro
     depends_on:
       - ollama
     restart: unless-stopped

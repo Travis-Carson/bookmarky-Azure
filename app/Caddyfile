@@ -9,6 +9,7 @@
 #   OLLAMA_API_KEY   Azure: Key Vault reference (your Keychain key, pushed by
 #                    scripts/ollama-key.sh). Locally: from app/.env
 #   OLLAMA_UPSTREAM  where Ollama listens (127.0.0.1:11434 in Azure, ollama:11434 locally)
+#   DOCS_ROOT        folder holding swagger.html and openapi.yaml (default /srv)
 #   CORS_ORIGIN_REGEX  anchored regex of browser origins allowed to call this,
 #                    e.g. ^(chrome-extension://abc)$ (Terraform builds it from
 #                    cors_allowed_origins). Unset = no CORS: browsers can't use it.
@@ -45,6 +46,12 @@
 	# replica, not through ingress. Returns just Ollama's version.
 	@health path /healthz
 
+	# API docs (no key, so a browser can open them; still behind the IP
+	# allowlist). /docs is Swagger UI, reading /openapi.yaml from this server,
+	# so "Try it out" calls the API on the same origin. Files in DOCS_ROOT.
+	@docspage path /docs /docs/
+	@docfiles path /swagger.html /openapi.yaml
+
 	# Embedding and read-only endpoints only: no /api/pull, /api/delete, /api/create.
 	@allowed path /api/embed /api/embeddings /v1/embeddings /api/tags /api/version /api/show
 
@@ -53,6 +60,10 @@
 		reverse_proxy @health {$OLLAMA_UPSTREAM:127.0.0.1:11434} {
 			rewrite /api/version
 			header_up Host localhost:11434
+		}
+		rewrite @docspage /swagger.html
+		file_server @docfiles {
+			root {$DOCS_ROOT:/srv}
 		}
 		respond @nokey "API key not configured" 503
 		respond @unauthorized "unauthorized" 401

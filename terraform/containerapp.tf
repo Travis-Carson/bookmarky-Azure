@@ -141,13 +141,28 @@ resource "azurerm_container_app" "ollama" {
       cpu    = 0.25
       memory = "0.5Gi"
 
-      # Stock image: write the Caddyfile from an env var, then run Caddy.
+      # Stock image: write the Caddyfile and the API docs (Swagger UI page +
+      # OpenAPI spec, served at /docs) from env vars, then run Caddy.
       command = ["/bin/sh", "-c"]
-      args    = ["printf '%s' \"$CADDYFILE\" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
+      args = [join(" && ", [
+        "mkdir -p /srv",
+        "printf '%s' \"$CADDYFILE\" > /etc/caddy/Caddyfile",
+        "printf '%s' \"$SWAGGER_HTML\" > /srv/swagger.html",
+        "printf '%s' \"$OPENAPI_SPEC\" > /srv/openapi.yaml",
+        "exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile",
+      ])]
 
       env {
         name  = "CADDYFILE"
         value = file("${path.module}/../app/Caddyfile")
+      }
+      env {
+        name  = "SWAGGER_HTML"
+        value = file("${path.module}/../docs/swagger.html")
+      }
+      env {
+        name  = "OPENAPI_SPEC"
+        value = file("${path.module}/../docs/openapi.yaml")
       }
       env {
         name  = "OLLAMA_UPSTREAM"

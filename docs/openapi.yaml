@@ -1,0 +1,447 @@
+openapi: 3.0.3
+info:
+  title: Ollama Embedding API
+  version: 1.0.0
+  description: |
+    Text embeddings from `nomic-embed-text` (768 dimensions), served by Ollama
+    on Azure Container Apps behind a Caddy sidecar.
+
+    **Access**
+    - HTTPS only. The ingress admits only the `admin_cidr` IP range.
+    - Every endpoint except `/healthz` needs `Authorization: Bearer <key>`.
+      Get the key with
+      `security find-generic-password -s azure-network-lab -a ollama-api-key -w`,
+      then use **Authorize** above.
+    - This page (`/docs`) and the spec (`/openapi.yaml`) need no key, so a
+      browser can open them. They describe the API; they return no data.
+    - Only the paths below are open. Anything else returns 404, including
+      Ollama's model management (`/api/pull`, `/api/delete`, `/api/create`)
+      and generation (`/api/generate`, `/api/chat`).
+
+    **Task prefixes:** `nomic-embed-text` expects `search_document: ` on text
+    you index and `search_query: ` on search queries.
+
+    The request and response shapes follow Ollama's API. The `/v1` endpoint
+    follows the OpenAI embeddings API.
+
+servers:
+  - url: /
+    description: The server hosting these docs (/docs on the service itself)
+  - url: https://{fqdn}
+    description: Azure Container Apps (`terraform output -raw ollama_url`)
+    variables:
+      fqdn:
+        default: ca-ollama-example.azurecontainerapps.io
+        description: Host name from `terraform output -raw ollama_url`, without https://
+  - url: http://localhost:8080
+    description: Local Docker Compose (app/docker-compose.yml)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Embeddings
+  - name: Models
+  - name: Health
+
+paths:
+  /api/embed:
+    post:
+      tags: [Embeddings]
+      summary: Embed one or more texts
+      description: The main endpoint. Send a list in `input` to embed a batch in one call.
+      operationId: embed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmbedRequest'
+            examples:
+              single:
+                summary: One text
+                value:
+                  model: nomic-embed-text
+                  input: 'search_query: how do private endpoints work'
+              batch:
+                summary: A batch of documents
+                value:
+                  model: nomic-embed-text
+                  input:
+                    - 'search_document: Azure Container Apps runs containers without managing servers.'
+                    - 'search_document: Key Vault stores secrets, keys and certificates.'
+      responses:
+        '200':
+          description: One vector per input, in input order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmbedResponse'
+        '400':
+          $ref: '#/components/responses/OllamaError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/OllamaError'
+        '503':
+          $ref: '#/components/responses/KeyNotConfigured'
+
+  /api/embeddings:
+    post:
+      tags: [Embeddings]
+      summary: Embed one text (older endpoint)
+      description: Ollama's earlier embedding endpoint. One text per call. Prefer `/api/embed`.
+      operationId: embeddingsLegacy
+      deprecated: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LegacyEmbeddingsRequest'
+            example:
+              model: nomic-embed-text
+              prompt: 'search_query: hello world'
+      responses:
+        '200':
+          description: One vector
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyEmbeddingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/OllamaError'
+        '503':
+          $ref: '#/components/responses/KeyNotConfigured'
+
+  /v1/embeddings:
+    post:
+      tags: [Embeddings]
+      summary: Embed texts (OpenAI-compatible)
+      description: For clients built for the OpenAI API. Base URL `<server>/v1`, API key = the bearer key.
+      operationId: embedOpenAI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenAIEmbeddingsRequest'
+            example:
+              model: nomic-embed-text
+              input: 'search_query: hello world'
+      responses:
+        '200':
+          description: OpenAI-style list of embeddings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenAIEmbeddingsResponse'
+        '400':
+          $ref: '#/components/responses/OllamaError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/KeyNotConfigured'
+
+  /api/tags:
+    get:
+      tags: [Models]
+      summary: List downloaded models
+      description: Use it to check that `nomic-embed-text` has finished downloading after a start.
+      operationId: listModels
+      responses:
+        '200':
+          description: Models available locally
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TagsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/KeyNotConfigured'
+
+  /api/show:
+    post:
+      tags: [Models]
+      summary: Show model details
+      operationId: showModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model]
+              properties:
+                model:
+                  type: string
+                  example: nomic-embed-text
+                verbose:
+                  type: boolean
+                  description: Include large fields such as the full tokenizer data
+      responses:
+        '200':
+          description: Model details (shape set by Ollama)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShowResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/OllamaError'
+        '503':
+          $ref: '#/components/responses/KeyNotConfigured'
+
+  /api/version:
+    get:
+      tags: [Models]
+      summary: Ollama version
+      operationId: version
+      responses:
+        '200':
+          description: The running Ollama version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/KeyNotConfigured'
+
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Health check (no key)
+      description: |
+        Used by the Container Apps startup and readiness probes. Caddy forwards
+        it to Ollama's `/api/version`, so 200 means both containers answer. It
+        does not prove the model has finished downloading: use `/api/tags`.
+      operationId: health
+      security: []
+      responses:
+        '200':
+          description: Caddy and Ollama are up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionResponse'
+        '502':
+          description: Caddy is up but Ollama is not answering
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The API key from the macOS Keychain (pushed to Key Vault by scripts/ollama-key.sh)
+
+  responses:
+    Unauthorized:
+      description: Missing or wrong bearer key (checked by Caddy)
+      content:
+        text/plain:
+          schema:
+            type: string
+            example: unauthorized
+    KeyNotConfigured:
+      description: No key is loaded into Caddy, so every request is refused (fail closed)
+      content:
+        text/plain:
+          schema:
+            type: string
+            example: API key not configured
+    OllamaError:
+      description: Error from Ollama, for example an unknown model. A path that is not open returns plain-text `not found` from Caddy instead.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    EmbedRequest:
+      type: object
+      required: [model, input]
+      properties:
+        model:
+          type: string
+          example: nomic-embed-text
+        input:
+          description: One text, or a list of texts to embed in one call
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        truncate:
+          type: boolean
+          default: true
+          description: Cut input that exceeds the context length. When false, too-long input is an error.
+        keep_alive:
+          type: string
+          example: 5m
+          description: How long the model stays loaded after the request
+        options:
+          type: object
+          additionalProperties: true
+          description: Ollama model options
+    EmbedResponse:
+      type: object
+      properties:
+        model:
+          type: string
+        embeddings:
+          type: array
+          description: One vector per input. Each has 768 numbers for nomic-embed-text.
+          items:
+            type: array
+            items:
+              type: number
+        total_duration:
+          type: integer
+          description: Nanoseconds
+        load_duration:
+          type: integer
+          description: Nanoseconds
+        prompt_eval_count:
+          type: integer
+          description: Tokens processed
+
+    LegacyEmbeddingsRequest:
+      type: object
+      required: [model, prompt]
+      properties:
+        model:
+          type: string
+          example: nomic-embed-text
+        prompt:
+          type: string
+        keep_alive:
+          type: string
+        options:
+          type: object
+          additionalProperties: true
+    LegacyEmbeddingsResponse:
+      type: object
+      properties:
+        embedding:
+          type: array
+          items:
+            type: number
+
+    OpenAIEmbeddingsRequest:
+      type: object
+      required: [model, input]
+      properties:
+        model:
+          type: string
+          example: nomic-embed-text
+        input:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        encoding_format:
+          type: string
+          enum: [float, base64]
+          default: float
+    OpenAIEmbeddingsResponse:
+      type: object
+      properties:
+        object:
+          type: string
+          example: list
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              object:
+                type: string
+                example: embedding
+              embedding:
+                type: array
+                items:
+                  type: number
+              index:
+                type: integer
+        model:
+          type: string
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+
+    TagsResponse:
+      type: object
+      properties:
+        models:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+                example: nomic-embed-text:latest
+              model:
+                type: string
+              modified_at:
+                type: string
+                format: date-time
+              size:
+                type: integer
+                description: Bytes
+              digest:
+                type: string
+              capabilities:
+                type: array
+                items:
+                  type: string
+                example: [embedding]
+              details:
+                type: object
+                additionalProperties: true
+
+    ShowResponse:
+      type: object
+      additionalProperties: true
+      properties:
+        modelfile:
+          type: string
+        parameters:
+          type: string
+        template:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        model_info:
+          type: object
+          additionalProperties: true
+        capabilities:
+          type: array
+          items:
+            type: string
+          example: [embedding]
+
+    VersionResponse:
+      type: object
+      properties:
+        version:
+          type: string
+          example: 0.40.21
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "model 'nomic-embed-textx' not found"
